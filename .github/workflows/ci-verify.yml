@@ -1,0 +1,32 @@
+name: Verify SimplifiedNullReturnFixer (no fix)
+
+on:
+  push:
+    branches:
+      - 'ci/simplified-null-return-no-fix'
+
+permissions:
+  contents: read
+
+jobs:
+  no-fix-test:
+    name: PHP 8.5 SimplifiedNullReturnFixerTest (no fix)
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Remove Infection requirement
+        run: composer remove --dev --no-update infection/infection
+
+      - name: Setup PHP with Composer deps
+        uses: ./.github/composite-actions/setup-php-with-composer-deps
+        with:
+          os: ${{ runner.os }}
+          php: '8.5'
+
+      - name: Run SimplifiedNullReturnFixerTest
+        env:
+          PHP_CS_FIXER_FAST_LINT_TEST_CASES: 0
+        run: vendor/bin/phpunit tests/Fixer/ReturnNotation/SimplifiedNullReturnFixerTest.php
