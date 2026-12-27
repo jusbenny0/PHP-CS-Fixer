@@ -1,0 +1,124 @@
+name: Verify SimplifiedNullReturnFixer (with fix)
+
+on:
+  push:
+    branches:
+      - 'ci/simplified-null-return'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: PHP ${{ matrix.php-version }} ${{ matrix.job-description }}
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php-version: '7.4'
+            job-description: full suite (lowest deps)
+            composer-flags: --prefer-lowest
+            execute-flex-with-symfony-version: ^5
+            PHP_CS_FIXER_FAST_LINT_TEST_CASES: 0
+            check-lowest-cs: 'yes'
+          - php-version: '8.0'
+            job-description: full suite
+          - php-version: '8.2'
+            job-description: full suite
+          - php-version: '8.4'
+            job-description: full suite
+            execute-flex-with-symfony-version: ^8
+          - php-version: '8.5'
+            job-description: full suite
+            PHP_CS_FIXER_FAST_LINT_TEST_CASES: 0
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Remove Infection requirement
+        run: composer remove --dev --no-update infection/infection
+
+      - name: Setup PHP with Composer deps
+        uses: ./.github/composite-actions/setup-php-with-composer-deps
+        with:
+          os: ${{ runner.os }}
+          php: ${{ matrix.php-version }}
+          composer-flags: ${{ matrix.composer-flags }}
+          composer-flex-with-symfony-version: ${{ matrix.execute-flex-with-symfony-version }}
+
+      - name: Check configuration for PHPUnit
+        if: matrix.php-version != '7.4' && matrix.php-version != '8.0'
+        run: vendor/bin/phpunit --check-php-configuration
+
+      - name: Run tests (via ParaUnit)
+        env:
+          PHP_CS_FIXER_FAST_LINT_TEST_CASES: ${{ matrix.PHP_CS_FIXER_FAST_LINT_TEST_CASES }}
+        run: vendor/bin/paraunit run --testsuite unit,integration
+
+      - name: Run tests with short_open_tag enabled
+        run: composer test:short-open-tag
+
+      - name: Run PHP CS Fixer
+        env:
+          PHP_CS_FIXER_FUTURE_MODE: 1
+        run: php php-cs-fixer check --diff -v
+
+      - name: Run PHP CS Fixer with PHPDoc to type rules
+        if: matrix.check-lowest-cs == 'yes'
+        env:
+          PHP_CS_FIXER_FUTURE_MODE: 1
+        run: php php-cs-fixer check --diff -vvv --config .php-cs-fixer.php-lowest.php
+
+  sca:
+    name: Static Code Analysis
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup PHP with Composer deps
+        uses: ./.github/composite-actions/setup-php-with-composer-deps
+        with:
+          os: ${{ runner.os }}
+          php: '8.5'
+
+      - name: Install dev-tools
+        run: composer install --working-dir=./dev-tools
+
+      - name: Check configuration for PHPUnit
+        run: vendor/bin/phpunit --check-php-configuration
+
+      - name: Run AutoReview
+        run: vendor/bin/phpunit --testsuite auto-review
+
+      - name: Check Composer autoload
+        run: composer dump-autoload --dry-run --optimize --strict-psr
+
+      - name: Check PHPStan
+        run: ./dev-tools/vendor/bin/phpstan analyse --ansi
+
+      - name: Check PHP compatibility
+        run: composer php-compatibility
+
+      - name: Analyse Composer dependencies
+        run: ./dev-tools/vendor/bin/composer-dependency-analyser
+
+      - name: Check composer normalize
+        run: |
+          composer normalize --dry-run --working-dir=./dev-tools ../composer.json
+          composer normalize --dry-run --working-dir=./dev-tools composer.json
+
+      - name: Check well defined array keys
+        run: PHP_CS_FIXER_IGNORE_ENV=1 ./php-cs-fixer check --config=dev-tools/.php-cs-fixer.well-defined-arrays.php --path-mode=intersection src/Fixer/ReturnNotation/SimplifiedNullReturnFixer.php tests/Fixer/ReturnNotation/SimplifiedNullReturnFixerTest.php
+
+      - name: Check Mess Detector
+        run: ./dev-tools/vendor/bin/phpmd src/Fixer/ReturnNotation/SimplifiedNullReturnFixer.php,tests/Fixer/ReturnNotation/SimplifiedNullReturnFixerTest.php ansi ./dev-tools/mess-detector/phpmd.xml
+
+      - name: Check self-check scripts
+        run: |
+          ./dev-tools/check_file_permissions.sh
+          ./dev-tools/check_trailing_spaces.sh
+          ./dev-tools/check_no_american_english.sh
