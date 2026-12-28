@@ -69,6 +69,8 @@ switch ($a) { case 1: echo 1; case f(2, 3): echo 1, 2; }
 declare(ticks=1) echo 1, 2;
 while (1) echo f(function () { return 1; }), PHP_EOL;
 echo 1; __halt_compiler(); a, b
+echo $a{f(1, 2)};
+echo $a{f(function () { return 1; })}, 2;
 N;
 foreach (explode("\n", $n) as $k => $s) {
   $src = '<?php '.str_replace('~', "\n", $s);
