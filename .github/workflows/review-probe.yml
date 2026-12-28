@@ -1,0 +1,32 @@
+name: Echo print review probe
+on:
+  push:
+    branches: [ci/echo-print-review]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.0', '8.5']
+    container: php:${{ matrix.php }}-cli
+    steps:
+      - run: |
+          if [ "${{ matrix.php }}" = 7.4 ]; then echo 'deb https://deb.debian.org/debian bullseye main' > /etc/apt/sources.list; fi
+          apt-get update -qq || true
+          apt-get install -y -qq --no-install-recommends git unzip
+          docker-php-ext-install pcntl > /dev/null
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: |
+          curl -fsSL https://getcomposer.org/download/2.9.2/composer.phar -o /tmp/composer.phar
+          echo '471f2d857abf0ec18af7b055e61472214d91adb24f9bdbbb864c1c64faad7dd6  /tmp/composer.phar' | sha256sum --check
+          COMPOSER_ALLOW_SUPERUSER=1 php /tmp/composer.phar update --no-dev --no-scripts --no-plugins --no-interaction --no-progress -q
+      - run: |
+          php -d error_reporting=0 .review/probe.php "$PWD" "$PWD/.review/base.php" > /tmp/base.txt
+          php -d error_reporting=0 .review/probe.php "$PWD" "$PWD/src/Fixer/Alias/NoMixedEchoPrintFixer.php" > /tmp/fix.txt
+          echo ==BASE; cat /tmp/base.txt; echo ==FIX; cat /tmp/fix.txt; echo ==DIFF; diff /tmp/base.txt /tmp/fix.txt || true
