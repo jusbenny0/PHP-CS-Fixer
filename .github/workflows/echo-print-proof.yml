@@ -1,0 +1,72 @@
+name: Echo and print regression
+
+on:
+  push:
+    branches:
+      - ci/echo-print-tests-only
+      - ci/echo-print-with-fix
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php: '7.4'
+            image: php:7.4-cli-bullseye
+            composer-flags: --prefer-lowest
+          - php: '8.5'
+            image: php:8.5-cli-bookworm
+            composer-flags: ''
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install system tools in the PHP container
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git unzip
+          php --version
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        id: dependencies
+        env:
+          COMPOSER_ALLOW_SUPERUSER: '1'
+          COMPOSER_FLAGS: ${{ matrix.composer-flags }}
+        run: |
+          curl -fsSL https://getcomposer.org/download/2.9.2/composer.phar -o /tmp/composer.phar
+          printf '%s  %s\n' 471f2d857abf0ec18af7b055e61472214d91adb24f9bdbbb864c1c64faad7dd6 /tmp/composer.phar | sha256sum --check
+          php /tmp/composer.phar remove --dev --no-update --no-scripts --no-plugins --no-interaction infection/infection
+          php /tmp/composer.phar update --no-scripts --no-plugins --no-interaction --no-progress --prefer-dist ${COMPOSER_FLAGS:+$COMPOSER_FLAGS}
+      - name: Run the fixer test
+        run: php -d zend.assertions=1 vendor/bin/phpunit tests/Fixer/Alias/NoMixedEchoPrintFixerTest.php
+      - name: Reproduce through the public CLI
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          sample="$(mktemp --suffix=.php)"
+          trap 'rm -f "$sample"' EXIT
+          cat > "$sample" <<'PHP'
+          <?php echo render(static function () { return 'a'; }), PHP_EOL;
+          PHP
+          php -l "$sample"
+          php php-cs-fixer check --using-cache=no --diff --rules='{"no_mixed_echo_print":{"use":"print"}}' "$sample"
+      - name: Run the full fixer suite
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: php -d zend.assertions=1 vendor/bin/phpunit tests/Fixer
+      - name: Check project style on the changed files
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          files=(tests/Fixer/Alias/NoMixedEchoPrintFixerTest.php)
+          if [[ "$GITHUB_REF_NAME" == ci/echo-print-with-fix ]]; then
+            files+=(src/Fixer/Alias/NoMixedEchoPrintFixer.php)
+          fi
+          php php-cs-fixer check --config=.php-cs-fixer.dist.php --using-cache=no --verbose --diff -- "${files[@]}"
