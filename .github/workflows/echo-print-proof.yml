@@ -31,8 +31,15 @@ jobs:
     steps:
       - name: Install system tools in the PHP container
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends git unzip
+          if [[ "${{ matrix.php }}" == 7.4 ]]; then
+            printf '%s\n' 'deb https://deb.debian.org/debian bullseye main' > /tmp/ci-apt.list
+            apt-get -o Dir::Etc::sourcelist=/tmp/ci-apt.list -o Dir::Etc::sourceparts=- update
+            apt-get -o Dir::Etc::sourcelist=/tmp/ci-apt.list -o Dir::Etc::sourceparts=- install -y --no-install-recommends git unzip
+          else
+            apt-get update
+            apt-get install -y --no-install-recommends git unzip
+          fi
+          docker-php-ext-install pcntl
           php --version
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
